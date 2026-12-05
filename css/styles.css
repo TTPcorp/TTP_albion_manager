@@ -680,3 +680,14 @@ a.home-tile:hover { border-color: #d6ac4f88; text-decoration: none; }
 .pend-acts li a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .span3 { grid-column: span 3; }
 @media (max-width: 800px) { .pend-grid { grid-template-columns: 1fr; } .span3 { grid-column: 1 / -1; } }
+
+/* Facturas: estado de la venta (cerrada / sin cerrar) */
+.tag-cerrada { background: #6fcf7c22; color: var(--pos); margin-left: 6px; }
+.tag-abierta { background: #e0b04f26; color: #e0b04f; margin-left: 6px; }
+.cierre { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin: 0 0 12px; border: 1px dashed #e0b04f66; border-radius: 8px; background: #e0b04f0f; }
+.cierre.on { border-color: #6fcf7c55; background: #6fcf7c0d; }
+.cierre p { margin: 0; }
+.cierre-chk { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 12px; }
+.cierre-chk small { flex-basis: 100%; color: var(--muted); }
+.feed-tabs { margin: 0 0 12px; }
+#fl-estado { margin: 0; align-self: center; }

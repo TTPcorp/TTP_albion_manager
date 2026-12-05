@@ -218,6 +218,21 @@
     return l ? (l.t ? U.tierLabel(l.t, l.e) + ' ' : '') + D.lineName(l) : e.titulo;
   }
 
+  /** Pestaña con las facturas que aún no tienen la venta cerrada */
+  function feedAbiertas(ops) {
+    if (!ops.length) return '<p class="muted">No tienes facturas sin cerrar.</p>';
+    return `<ul class="home-feed">${ops.map((op) => {
+      const t = Facturas.calc(op);
+      return `<li data-go="#/facturas/${op.id}" tabindex="0">
+        <i class="dot-sec sec-fact"></i>
+        <div><b>${U.esc(Facturas.opTitle(op))}</b><span class="muted small">${op.venta
+          ? `Venta sin cerrar · provisional <span class="${sign(t.beneficio)}">${U.fmtSigned(t.beneficio)}</span>`
+          : 'Sin factura de venta'} · compra ${U.fmtDate(op.compra.fecha)}</span></div>
+        <b title="Plata aún invertida">${U.fmt(Facturas.pendiente(op))}</b></li>`;
+    }).join('')}</ul>
+    <p class="muted small">Su ingreso o pérdida se sumará al beneficio cuando marques la venta como cerrada.</p>`;
+  }
+
   /* ---------- Página ---------- */
   function render(el) {
     const per = render.per || '30d';
@@ -235,8 +250,10 @@
     const user = (Store.data.ajustes.usuario || '').trim();
     const S = SECC();
 
-    const abiertas = (Store.data.operaciones || []).filter((o) => !o.venta);
-    const invertidoAbierto = U.sum(abiertas, (o) => Facturas.calc(o).costeTotal);
+    const abiertas = (Store.data.operaciones || []).filter((o) => !Facturas.cerrada(o))
+      .sort((a, b) => (b.compra.fecha || '').localeCompare(a.compra.fecha || '') || (b.creado || 0) - (a.creado || 0));
+    const invertidoAbierto = U.sum(abiertas, (o) => Facturas.pendiente(o));
+    const feedTab = render.feed || 'reciente';
     const muertes = A.filter((e) => e.c.muerte).length;
     const mejor = evs.slice().sort((a, b) => b.neto - a.neto)[0];
     const reciente = todos.slice().sort((a, b) => b.t - a.t).slice(0, 8);
@@ -288,11 +305,11 @@
           <b>${racha.actual} día${racha.actual === 1 ? '' : 's'}</b>
           <small class="muted">Mejor racha: ${racha.mejor} día${racha.mejor === 1 ? '' : 's'}${racha.actual && racha.actual >= racha.mejor ? ' · ¡es tu récord!' : ''}</small>
         </div>
-        <div class="card home-tile">
-          <span>Facturas sin vender</span>
+        <a class="card home-tile" href="#/" data-feed-go="abiertas">
+          <span>Facturas sin cerrar</span>
           <b>${abiertas.length}</b>
-          <small class="muted">${U.fmt(invertidoAbierto)} invertidos esperando venta</small>
-        </div>
+          <small class="muted">${U.fmt(invertidoAbierto)} invertidos · no cuentan en el beneficio</small>
+        </a>
       </div>
 
       <section class="card">
@@ -345,9 +362,12 @@
       </div>
 
       <div class="two-col">
-        <section class="card">
-          <h2>Actividad reciente</h2>
-          ${reciente.length ? `<ul class="home-feed">${reciente.map((e) => `<li data-go="${e.go}" tabindex="0">
+        <section class="card" id="home-feed">
+          <div class="seg feed-tabs">
+            <button type="button" data-feed="reciente" class="${feedTab === 'reciente' ? 'on' : ''}">Actividad reciente</button>
+            <button type="button" data-feed="abiertas" class="${feedTab === 'abiertas' ? 'on' : ''}">Facturas sin cerrar (${abiertas.length})</button>
+          </div>
+          ${feedTab === 'abiertas' ? feedAbiertas(abiertas) : reciente.length ? `<ul class="home-feed">${reciente.map((e) => `<li data-go="${e.go}" tabindex="0">
             <i class="dot-sec ${S[e.sec].cls}"></i>
             <div><b>${U.esc(e.titulo)}</b><span class="muted small">${S[e.sec].n} · ${U.esc(e.sub)} · ${U.fmtDate(iso(e.t))}</span></div>
             <b class="${sign(e.neto)}">${U.fmtSigned(e.neto)}</b></li>`).join('')}</ul>`
@@ -372,6 +392,12 @@
     const again = () => render(el);
     U.$$('[data-per]', el).forEach((b) => b.addEventListener('click', () => { render.per = b.dataset.per; again(); }));
     U.$('#obj-new', el).addEventListener('click', () => editarObjetivo(null, again));
+    U.$$('[data-feed]', el).forEach((b) => b.addEventListener('click', () => { render.feed = b.dataset.feed; again(); }));
+    U.$$('[data-feed-go]', el).forEach((b) => b.addEventListener('click', (e) => {
+      e.preventDefault();
+      render.feed = b.dataset.feedGo; again();
+      U.$('#home-feed', el).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
     U.$$('[data-obj]', el).forEach((b) => b.addEventListener('click', () => editarObjetivo(objetivos().find((o) => o.id === b.dataset.obj), again)));
     U.$$('[data-aportar]', el).forEach((b) => b.addEventListener('click', () => aportar(objetivos().find((o) => o.id === b.dataset.aportar), again)));
 

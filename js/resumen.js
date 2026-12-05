@@ -14,14 +14,14 @@
   /** Las facturas solo tienen fecha: cuentan a mediodía de ese día */
   function fechaDia(f) { return new Date(`${f || U.today()}T12:00`); }
 
-  /** Todos los movimientos con beneficio (facturas cerradas, actividades y días de isla) */
+  /** Todos los movimientos con beneficio (facturas con la venta cerrada, actividades y días de isla) */
   function eventos() {
     const d = Store.data;
     const out = [];
     for (const op of d.operaciones || []) {
-      if (!op.venta) continue;
+      if (!Facturas.cerrada(op)) continue; // solo cuentan las facturas con la venta cerrada
       const c = Facturas.calc(op);
-      out.push({ sec: 'facturas', t: fechaDia(op.venta.fecha), neto: c.beneficio, c, op, go: '#/facturas/' + op.id,
+      out.push({ sec: 'facturas', t: fechaDia(Facturas.fechaCierre(op)), neto: c.beneficio, c, op, go: '#/facturas/' + op.id,
         titulo: Facturas.opTitle(op), sub: 'Factura cerrada', solodia: true });
     }
     for (const a of d.actividades || []) {
@@ -71,7 +71,7 @@
   /* ---------- Fortuna ---------- */
   const ACTIVOS = [
     { k: 'liquida', n: 'Plata líquida', color: '#d6ac4f', auto: true, desc: 'Plata disponible. Se actualiza sola con tus facturas, actividades e islas.' },
-    { k: 'invertida', n: 'Invertida en facturas', color: '#6ea8e0', auto: true, desc: 'Lo que has gastado en facturas de compra que aún no has vendido.' },
+    { k: 'invertida', n: 'Invertida en facturas', color: '#6ea8e0', auto: true, desc: 'Lo que has gastado en facturas que aún no has cerrado, menos lo ya recuperado con sus ventas.' },
     { k: 'recursos', n: 'Recursos en inventario', color: '#5fb5a8', auto: true, desc: 'Sobrantes y recursos de tu inventario, a su valor registrado.' },
     { k: 'objetos', n: 'Equipo y objetos', color: '#b58be0', desc: 'Armas, armaduras, bolsas, capas, consumibles…' },
     { k: 'monturas', n: 'Monturas', color: '#e0894f', desc: 'Caballos, bueyes, monturas raras…' },
@@ -106,7 +106,7 @@
       const pagado = c.compra + c.costes; // los sobrantes usados salen del inventario, no de la plata
       // comprar y vender son inversión: la plata pasa a invertida y vuelve; no son ganancias ni pérdidas
       if (pagado) out.push({ t: ts(op, op.compra.fecha), v: -pagado, inv: 'compra', n: 'Inversión · ' + Facturas.opTitle(op), go: '#/facturas/' + op.id });
-      if (op.venta && c.ventas) out.push({ t: ts(op.venta, op.venta.fecha), v: c.ventas, inv: 'venta', benef: c.beneficio, n: 'Venta · ' + Facturas.opTitle(op), go: '#/facturas/' + op.id });
+      if (op.venta && c.ventas) out.push({ t: ts(op.venta, op.venta.fecha), v: c.ventas, inv: 'venta', benef: Facturas.cerrada(op) ? c.beneficio : null, n: 'Venta · ' + Facturas.opTitle(op), go: '#/facturas/' + op.id });
     }
     for (const a of d.actividades || []) {
       const c = Actividades.calc(a);
@@ -139,7 +139,7 @@
     movs.sort((a, b) => b.t - a.t);
     const v = {
       liquida: (Number(cfg.liquida) || 0) + U.sum(movs, (x) => x.v),
-      invertida: U.sum((Store.data.operaciones || []).filter((o) => !o.venta), (o) => Facturas.calc(o).costeTotal),
+      invertida: U.sum(Store.data.operaciones || [], (o) => Facturas.pendiente(o)),
       recursos: U.sum(Facturas.leftoverPool(null).filter((p) => p.disponible > 0), (p) => p.disponible * (Number(p.sob.valor) || 0)),
       objetos: (Number(m.objetos) || 0) + delta('objetos'),
       monturas: (Number(m.monturas) || 0) + delta('monturas'),

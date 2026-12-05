@@ -56,6 +56,25 @@
     return p.op ? `<a href="#/facturas/${p.op.id}">${U.esc(opTitle(p.op))}</a>` : U.esc(originLabel(p));
   }
 
+  /** La venta está cerrada: solo entonces su beneficio cuenta en los totales.
+      Las ventas guardadas antes de existir esta opción se consideran cerradas. */
+  function cerrada(op) { return !!(op && op.venta && op.venta.cerrada !== false); }
+  /** Día en que se cerró la venta (para los totales por fecha) */
+  function fechaCierre(op) { return (op.venta && (op.venta.cerradaFecha || op.venta.fecha)) || U.today(); }
+  /** Plata que sigue invertida en una factura sin cerrar: el coste menos lo ya recuperado con ventas y sobrantes */
+  function pendiente(op) {
+    if (cerrada(op)) return 0;
+    const t = calc(op);
+    return Math.max(0, t.costeTotal - (op.venta ? t.ventas + t.sobrantes : 0));
+  }
+  /** Marca una venta como cerrada o la reabre */
+  function setCerrada(op, on) {
+    if (!op.venta) return;
+    op.venta.cerrada = !!on;
+    op.venta.cerradaFecha = on ? (op.venta.cerradaFecha || U.today()) : null;
+  }
+  const ESTADOS = { '': 'Todas', abiertas: 'Sin cerrar', cerradas: 'Cerradas' };
+
   function calc(op) {
     const c = op.compra;
     const compra = U.sum(c.lineas || [], lineTotal);
@@ -115,15 +134,18 @@
   function renderList(el) {
     const ops = db().operaciones.slice().sort((a, b) => (b.compra.fecha || '').localeCompare(a.compra.fecha || '') || b.creado - a.creado);
     const filtro = renderList.filtro || '';
-    const shown = ops.filter((o) => !filtro || o.tipo === filtro);
+    const estado = renderList.estado || '';
+    const shown = ops.filter((o) => (!filtro || o.tipo === filtro)
+      && (!estado || (estado === 'cerradas') === cerrada(o)));
     const totals = shown.map(calc);
     const pool = leftoverPool(null).filter((p) => p.disponible > 0);
-    const benef = U.sum(shown.filter((o) => o.venta).map(calc), (t) => t.beneficio);
+    const benef = U.sum(shown.filter(cerrada).map(calc), (t) => t.beneficio);
 
     el.innerHTML = `
       <div class="page-head">
         <h1>Facturas</h1>
         <div class="actions">
+          <div class="seg" id="fl-estado">${Object.entries(ESTADOS).map(([k, l]) => `<button type="button" data-estado="${k}" class="${estado === k ? 'on' : ''}">${l}${k === 'abiertas' ? ` (${ops.filter((o) => !cerrada(o)).length})` : ''}</button>`).join('')}</div>
           <select id="fl-tipo">
             <option value="">Todos los tipos</option>
             ${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${filtro === k ? 'selected' : ''}>${v}</option>`).join('')}
@@ -136,7 +158,7 @@
         <div class="stat"><span>Operaciones</span><b>${shown.length}</b></div>
         <div class="stat"><span><img class="ico" src="img/plata.png" alt="">Invertido</span><b>${U.fmt(U.sum(totals, (t) => t.costeTotal))}</b></div>
         <div class="stat"><span><img class="ico" src="img/plata.png" alt="">Vendido (neto)</span><b>${U.fmt(U.sum(totals, (t) => t.ventas))}</b></div>
-        <div class="stat"><span><img class="ico" src="img/plata.png" alt="">Beneficio (operaciones cerradas)</span><b class="${sign(benef)}">${U.fmtSigned(benef)}</b></div>
+        <div class="stat"><span><img class="ico" src="img/plata.png" alt="">Beneficio (facturas cerradas)</span><b class="${sign(benef)}">${U.fmtSigned(benef)}</b></div>
       </div>
 
       <div class="op-list">
@@ -171,6 +193,7 @@
       </details>`;
 
     U.$('#fl-tipo', el).addEventListener('change', (e) => { renderList.filtro = e.target.value; renderList(el); });
+    U.$$('[data-estado]', el).forEach((b) => b.addEventListener('click', () => { renderList.estado = b.dataset.estado; renderList(el); }));
 
     const invForm = U.$('#inv-add', el);
     Picker.bind(invForm);
@@ -200,10 +223,14 @@
   function sign(n) { return n > 0 ? 'pos' : n < 0 ? 'neg' : ''; }
   function opTitle(op) { return op.nombre || `${TIPOS[op.tipo] || ''} ${U.fmtDate(op.compra.fecha)}`; }
 
+  function estadoTag(op) {
+    return cerrada(op) ? '<span class="tag tag-cerrada">Cerrada</span>' : '<span class="tag tag-abierta">Sin cerrar</span>';
+  }
+
   function opRow(op, t) {
     const venta = op.venta
       ? `<div class="inv inv-venta">
-          <div class="inv-top"><b>Venta</b><span>${U.fmtDate(op.venta.fecha)}</span></div>
+          <div class="inv-top"><b>Venta</b>${estadoTag(op)}<span>${U.fmtDate(op.venta.fecha)}</span></div>
           <div class="chips">${linesSummary(op.venta.lineas)}</div>
           <div class="inv-total">${U.fmt(t.ventas)} <small>plata</small>${t.sobrantes ? ` <small class="muted">+ ${U.fmt(t.sobrantes)} en sobrantes</small>` : ''}</div>
         </div>`
@@ -219,7 +246,8 @@
       </div>
       ${venta}
       <div class="inv inv-rend">
-        ${op.venta ? `<div class="big ${sign(t.beneficio)}">${U.fmtSigned(t.beneficio)}</div><div class="${sign(t.beneficio)}">${U.pct(t.rentabilidad)}</div>` : '<span class="muted">—</span>'}
+        ${cerrada(op) ? `<div class="big ${sign(t.beneficio)}">${U.fmtSigned(t.beneficio)}</div><div class="${sign(t.beneficio)}">${U.pct(t.rentabilidad)}</div>`
+          : op.venta ? `<div class="muted">${U.fmtSigned(t.beneficio)}</div><div class="muted small">Provisional · sin cerrar</div>` : '<span class="muted">—</span>'}
       </div>
     </div>`;
   }
@@ -274,8 +302,14 @@
         </section>
 
         <section class="card">
-          <div class="card-head"><h2>Factura de venta</h2>${op.venta ? `<a class="btn small" href="#/facturas/${op.id}/venta">Editar</a>` : ''}</div>
+          <div class="card-head"><h2>Factura de venta ${op.venta ? estadoTag(op) : ''}</h2>${op.venta ? `<a class="btn small" href="#/facturas/${op.id}/venta">Editar</a>` : ''}</div>
           ${op.venta ? `
+            <div class="cierre ${cerrada(op) ? 'on' : ''}">
+              <p class="small">${cerrada(op)
+                ? `Venta cerrada${op.venta.cerradaFecha ? ' el ' + U.fmtDate(op.venta.cerradaFecha) : ''}: su beneficio cuenta en los totales.`
+                : 'Venta sin cerrar: el beneficio aún no cuenta en los totales. Ciérrala cuando hayas vendido todo.'}</p>
+              <button type="button" class="btn small ${cerrada(op) ? '' : 'primary'}" id="toggle-cierre">${cerrada(op) ? 'Reabrir venta' : '✓ Marcar venta como cerrada'}</button>
+            </div>
             <p class="muted">Fecha: ${U.fmtDate(op.venta.fecha)}</p>
             <h3>Productos vendidos</h3>
             ${linesTable(op.venta.lineas)}
@@ -299,13 +333,21 @@
           <div><span>Ventas (brutas)</span><b>${U.fmt(t.ventasBrutas)}</b></div>
           <div><span>Impuestos de venta</span><b class="${t.impuestos ? 'neg' : ''}">${t.impuestos ? '−' + U.fmt(t.impuestos) : '0'}</b></div>
           <div><span>Sobrantes generados (valor)</span><b>${U.fmt(t.sobrantes)}</b></div>
-          <div class="hl"><span>Beneficio</span><b class="${sign(t.beneficio)}">${op.venta ? U.fmtSigned(t.beneficio) : '—'}</b></div>
+          <div class="hl"><span>Beneficio${op.venta && !cerrada(op) ? ' (provisional)' : ''}</span><b class="${sign(t.beneficio)}">${op.venta ? U.fmtSigned(t.beneficio) : '—'}</b></div>
           <div class="hl"><span>Rentabilidad</span><b class="${sign(t.beneficio)}">${op.venta ? U.pct(t.rentabilidad) : '—'}</b></div>
         </div>
         <p class="muted small">Beneficio = ventas − impuestos de venta + valor de los sobrantes (pasan a tu inventario) − coste total.
           Solo en plata (sin contar sobrantes): <b class="${sign(t.beneficioPlata)}">${op.venta ? U.fmtSigned(t.beneficioPlata) : '—'}</b>.
           Unidades compradas: ${U.fmt(t.uCompradas)} · vendidas: ${U.fmt(t.uVendidas)}.</p>
       </section>`;
+
+    const tc = U.$('#toggle-cierre', el);
+    if (tc) tc.addEventListener('click', () => {
+      setCerrada(op, !cerrada(op));
+      Store.save();
+      U.toast(cerrada(op) ? 'Venta cerrada: el beneficio ya cuenta en los totales' : 'Venta reabierta', 'ok');
+      renderDetail(el, op);
+    });
 
     const qc = U.$('#q-cost', el);
     U.onSave(qc, () => {
@@ -562,6 +604,8 @@
         <button type="button" class="btn small add-line" data-target="tb-sobrantes">+ Añadir sobrante</button>
 
         <label>Notas<textarea name="notas" rows="2">${U.esc(v.notas || '')}</textarea></label>
+        <label class="chk cierre-chk"><input type="checkbox" name="cerrada" ${!isNew && cerrada(op) ? 'checked' : ''}> <b>Venta cerrada</b>
+          <small>Márcalo cuando hayas vendido todo. Hasta entonces, el ingreso o la pérdida de esta factura no cuenta en los beneficios.</small></label>
         <div class="form-foot">
           <div class="total">Ventas: <b id="tot">0</b> · Impuesto: <b id="tot-imp">0</b> · Neto: <b id="tot-net">0</b> · Sobrantes: <b id="tot2">0</b></div>
           <div class="actions">
@@ -612,15 +656,20 @@
           return;
         }
       }
+      const prev = op.venta;
       op.venta = Object.assign({
-        creado: (op.venta && op.venta.creado) || Date.now(),
+        creado: (prev && prev.creado) || Date.now(),
         fecha: fd.get('fecha') || U.today(),
         lineas: readLines(U.$('#tb-lineas', form), 'precio'),
         sobrantes: sobrantes,
         notas: fd.get('notas') || '',
       }, U.readTax(form));
+      const cerrar = !!fd.get('cerrada');
+      op.venta.cerrada = cerrar;
+      const yaCerrada = prev && prev.cerrada !== false; // si ya estaba cerrada se conserva su fecha de cierre
+      op.venta.cerradaFecha = !cerrar ? null : yaCerrada ? (prev.cerradaFecha || null) : U.today();
       Store.save();
-      U.toast('Factura de venta guardada', 'ok');
+      U.toast(cerrar ? 'Factura de venta guardada y cerrada' : 'Factura de venta guardada (sin cerrar)', 'ok');
       location.hash = '#/facturas/' + op.id;
     });
 
@@ -651,6 +700,6 @@
     return rawToRefined[rawId] || null;
   }
 
-  const Facturas = { render: render, calc: calc, opTitle: opTitle, leftoverPool: leftoverPool, lineTotal: lineTotal, prefill: null, prefillTipo: null };
+  const Facturas = { render: render, calc: calc, cerrada: cerrada, fechaCierre: fechaCierre, pendiente: pendiente, setCerrada: setCerrada, opTitle: opTitle, leftoverPool: leftoverPool, lineTotal: lineTotal, prefill: null, prefillTipo: null };
   window.Facturas = Facturas;
 })();

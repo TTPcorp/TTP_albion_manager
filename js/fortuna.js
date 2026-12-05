@@ -76,7 +76,7 @@
         <p class="hint">Desde que pusiste los datos: comprar en una factura es una inversión (la plata pasa a invertida, no es una pérdida) y al vender vuelve con el beneficio; las actividades y las cosechas suman o restan, y las transferencias la pasan a otro tipo o la traen de vuelta.</p>
         ${f.movs.length ? `<ul class="home-feed">${f.movs.slice(0, 15).map((m) => `<li data-go="${m.go}" tabindex="0">
             <i class="dot-sec" style="--sec:${m.inv ? R().activo('invertida').color : m.v >= 0 ? 'var(--pos)' : 'var(--neg)'}"></i>
-            <div><b>${U.esc(m.n)}</b><span class="muted small">${U.fmtDate(R().iso(new Date(m.t)))}${m.inv === 'compra' ? ' · líquida → invertida' : ''}${m.inv === 'venta' ? ` · invertida → líquida · beneficio <span class="${R().sign(m.benef)}">${U.fmtSigned(m.benef)}</span>` : ''}</span></div>
+            <div><b>${U.esc(m.n)}</b><span class="muted small">${U.fmtDate(R().iso(new Date(m.t)))}${m.inv === 'compra' ? ' · líquida → invertida' : ''}${m.inv === 'venta' ? ` · invertida → líquida · ${m.benef == null ? 'venta sin cerrar' : `beneficio <span class="${R().sign(m.benef)}">${U.fmtSigned(m.benef)}</span>`}` : ''}</span></div>
             <b class="${m.inv ? '' : R().sign(m.v)}">${U.fmtSigned(m.v)}</b></li>`).join('')}</ul>`
           : '<p class="muted">Todavía no hay movimientos desde la última vez que editaste los datos.</p>'}
       </section>`;
@@ -206,7 +206,7 @@
           ${campo('otros', 'Otros', '', f ? f.v.otros : m.otros)}
         </div>
         ${f && f.trs.length ? '<p class="hint">Los valores ya incluyen tus transferencias. Al guardar pasan a ser los datos de partida y la lista de transferencias se vacía.</p>' : ''}
-        <p class="hint">Se calculan solas y no hace falta ponerlas: plata invertida en facturas sin vender${f ? ` (${U.fmt(f.v.invertida)})` : ''} y recursos del inventario${f ? ` (${U.fmt(f.v.recursos)})` : ''}.</p>
+        <p class="hint">Se calculan solas y no hace falta ponerlas: plata invertida en facturas sin cerrar${f ? ` (${U.fmt(f.v.invertida)})` : ''} y recursos del inventario${f ? ` (${U.fmt(f.v.recursos)})` : ''}.</p>
         <div class="actions"><button type="button" class="btn" data-x>Cancelar</button><button type="submit" class="btn primary">Guardar</button></div>
       </form>`, (box, close) => {
       const form = box.querySelector('form');
